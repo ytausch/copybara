@@ -149,9 +149,10 @@ public enum WorkflowMode {
     @Override
     <O extends Revision, D extends Revision> void run(WorkflowRunHelper<O, D> runHelper)
         throws RepoException, IOException, ValidationException {
-      O lastRev = runHelper.getLastRev();
-      ChangesResponse<O> changesResponse =
-          runHelper.getChanges(lastRev, runHelper.getResolvedRef());
+      WorkflowRunHelper.IterativeChanges<O> iterativeChanges = runHelper.getIterativeChanges();
+      O lastRev = iterativeChanges.lastRev();
+      @Nullable Baseline<O> destinationBaseline = iterativeChanges.destinationBaseline();
+      ChangesResponse<O> changesResponse = iterativeChanges.changesResponse();
       if (changesResponse.isEmpty()) {
         ValidationException.checkCondition(
             !changesResponse.getEmptyReason().equals(EmptyReason.UNRELATED_REVISIONS),
@@ -214,7 +215,7 @@ public enum WorkflowMode {
                       runHelper.getFinalAuthor(change.getAuthor()),
                       ImmutableSetMultimap.of()),
                   new Changes(current, migrated),
-                  /* destinationBaseline= */ null,
+                  migratedChanges == 0 ? destinationBaseline : null,
                   // Use the current change since we might want to create different
                   // reviews in the destination. Will not work if we want to group
                   // all the changes in the same Github PR

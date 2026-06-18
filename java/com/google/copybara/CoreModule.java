@@ -496,6 +496,20 @@ public class CoreModule implements LabelsAwareModule, StarlarkValue {
             doc = "A description of what this workflow achieves",
             defaultValue = "None"),
         @Param(
+            name = "iterative_baseline_from_origin",
+            named = true,
+            doc =
+                "For `ITERATIVE` workflows, if `--last-rev` is not set and Copybara cannot find a"
+                    + " usable last revision from the destination, use the same origin-side baseline"
+                    + " lookup as `CHANGE_REQUEST`: walk origin history from the requested ref until"
+                    + " the destination's origin label is found. The origin revision containing the"
+                    + " label is used as the origin baseline and the label value is used as the"
+                    + " destination parent for the first replayed change. This is useful for syncing"
+                    + " a feature branch back to the source of truth commit by commit instead of"
+                    + " squashing the branch diff into one change.",
+            defaultValue = "False",
+            positional = false),
+        @Param(
             name = "checkout",
             named = true,
             positional = false,
@@ -572,6 +586,7 @@ public class CoreModule implements LabelsAwareModule, StarlarkValue {
       Object experimentalCustomRevIdField,
       Object customRevIdField,
       Object description,
+      Boolean iterativeBaselineFromOrigin,
       Boolean checkout,
       Object reversibleCheckIgnoreFiles,
       Object consistencyFilePathObj,
@@ -636,6 +651,11 @@ public class CoreModule implements LabelsAwareModule, StarlarkValue {
       check(
           mode == WorkflowMode.CHANGE_REQUEST,
           "'smart_prune = True' is only supported" + " for CHANGE_REQUEST mode.");
+    }
+    if (iterativeBaselineFromOrigin) {
+      check(
+          mode == WorkflowMode.ITERATIVE,
+          "'iterative_baseline_from_origin = True' is only supported for ITERATIVE mode.");
     }
 
     if (checkLastRevState) {
@@ -740,6 +760,7 @@ public class CoreModule implements LabelsAwareModule, StarlarkValue {
             asSingleTransform(afterMergeTransformations),
             workflowOptions.migrateNoopChanges || migrateNoopChanges,
             customRevId,
+            iterativeBaselineFromOrigin,
             checkout,
             consistencyConfig,
             workflowOptions.expectedFixedRef,

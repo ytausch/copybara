@@ -1358,6 +1358,108 @@ public class WorkflowTest {
   }
 
   @Test
+  public void iterativeUsesOriginSideBaselineLabelWhenDestinationHasNoLastRev() throws Exception {
+    origin.addSimpleChange(
+        0, "baseline\n\n" + destination.getLabelNameWhenOrigin() + ": destination-main");
+    origin.addSimpleChange(1, "feature one");
+    origin.addSimpleChange(2, "feature two");
+    extraWorkflowFields = ImmutableList.of("iterative_baseline_from_origin = True");
+
+    skylarkWorkflow("default", ITERATIVE).run(workdir, ImmutableList.of("2"));
+
+    assertThat(destination.processed).hasSize(2);
+    assertThat(destination.processed.get(0).getBaseline()).isEqualTo("destination-main");
+    assertThat(destination.processed.get(1).getBaseline()).isNull();
+    assertThat(Lists.transform(destination.processed, c -> c.getOriginRef().asString()))
+        .containsExactly("1", "2")
+        .inOrder();
+  }
+
+  @Test
+  public void iterativeBaselineFromOriginRejectsSquashMode() throws Exception {
+    extraWorkflowFields = ImmutableList.of("iterative_baseline_from_origin = True");
+
+    ValidationException e =
+        assertThrows(ValidationException.class, () -> skylarkWorkflow("default", SQUASH));
+
+    assertThat(e)
+        .hasMessageThat()
+        .contains("'iterative_baseline_from_origin = True' is only supported for ITERATIVE mode.");
+  }
+
+  @Test
+  public void iterativeBaselineFromOriginRejectsChangeRequestMode() throws Exception {
+    extraWorkflowFields = ImmutableList.of("iterative_baseline_from_origin = True");
+
+    ValidationException e =
+        assertThrows(ValidationException.class, () -> skylarkWorkflow("default", CHANGE_REQUEST));
+
+    assertThat(e)
+        .hasMessageThat()
+        .contains("'iterative_baseline_from_origin = True' is only supported for ITERATIVE mode.");
+  }
+
+  @Test
+  public void iterativeOriginSideBaselineLabelDoesNotOverrideLastRevFlag() throws Exception {
+    origin.addSimpleChange(
+        0, "baseline\n\n" + destination.getLabelNameWhenOrigin() + ": destination-main");
+    origin.addSimpleChange(1, "feature one");
+    origin.addSimpleChange(2, "feature two");
+    extraWorkflowFields = ImmutableList.of("iterative_baseline_from_origin = True");
+    options.workflowOptions.lastRevision = "1";
+
+    skylarkWorkflow("default", ITERATIVE).run(workdir, ImmutableList.of("2"));
+
+    ProcessedChange change = Iterables.getOnlyElement(destination.processed);
+    assertThat(change.getBaseline()).isNull();
+    assertThat(change.getOriginRef().asString()).isEqualTo("2");
+  }
+
+  @Test
+  public void iterativeOriginSideBaselineLabelDoesNotOverrideDestinationLastRev() throws Exception {
+    origin.addSimpleChange(
+        0, "baseline\n\n" + destination.getLabelNameWhenOrigin() + ": destination-main");
+    origin.addSimpleChange(1, "feature one");
+    origin.addSimpleChange(2, "feature two");
+    extraWorkflowFields = ImmutableList.of("iterative_baseline_from_origin = True");
+    skylarkWorkflow("default", ITERATIVE).run(workdir, ImmutableList.of("1"));
+
+    origin.addSimpleChange(3, "feature three");
+    skylarkWorkflow("default", ITERATIVE).run(workdir, ImmutableList.of("3"));
+
+    assertThat(Lists.transform(destination.processed, c -> c.getOriginRef().asString()))
+        .containsExactly("1", "2", "3")
+        .inOrder();
+    assertThat(destination.processed.get(0).getBaseline()).isEqualTo("destination-main");
+    assertThat(destination.processed.get(1).getBaseline()).isNull();
+    assertThat(destination.processed.get(2).getBaseline()).isNull();
+  }
+
+  @Test
+  public void iterativeOriginSideBaselineSurvivesFirstEmptyChange() throws Exception {
+    transformations = ImmutableList.of();
+    origin.singleFileChange(
+        0,
+        "baseline\n\n" + destination.getLabelNameWhenOrigin() + ": destination-main",
+        "file.txt",
+        "same");
+    skylarkWorkflow("default", SQUASH).run(workdir, ImmutableList.of("0"));
+    Iterables.getOnlyElement(destination.processed).pending = true;
+
+    origin.singleFileChange(1, "feature one", "file.txt", "same");
+    origin.singleFileChange(2, "feature two", "file.txt", "different");
+    destination.failOnEmptyChange = true;
+    extraWorkflowFields = ImmutableList.of("iterative_baseline_from_origin = True");
+
+    skylarkWorkflow("default", ITERATIVE).run(workdir, ImmutableList.of("2"));
+
+    assertThat(destination.processed).hasSize(2);
+    ProcessedChange change = Iterables.getLast(destination.processed);
+    assertThat(change.getOriginRef().asString()).isEqualTo("2");
+    assertThat(change.getBaseline()).isEqualTo("destination-main");
+  }
+
+  @Test
   public void processIsCalledWithCurrentTimeIfTimestampNotInOrigin() throws Exception {
     Workflow<?, ?> workflow = workflow();
     workflow.run(workdir, ImmutableList.of(HEAD));

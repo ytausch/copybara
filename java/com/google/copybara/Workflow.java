@@ -124,6 +124,7 @@ public class Workflow<O extends Revision, D extends Revision> implements Migrati
   private final boolean checkLastRevState;
   private final ImmutableList<Action> afterAllMigrationActions;
   @Nullable private final String customRevId;
+  private final boolean iterativeBaselineFromOrigin;
   private final boolean checkout;
 
   @Nullable private final ConsistencyFileConfiguration consistencyFileConfig;
@@ -163,6 +164,7 @@ public class Workflow<O extends Revision, D extends Revision> implements Migrati
       Transformation afterMergeTransformations,
       boolean migrateNoopChanges,
       @Nullable String customRevId,
+      boolean iterativeBaselineFromOrigin,
       boolean checkout,
       @Nullable ConsistencyFileConfiguration consistencyFileConfig,
       @Nullable String expectedFixedRef,
@@ -192,6 +194,7 @@ public class Workflow<O extends Revision, D extends Revision> implements Migrati
     this.allConfigFiles = allConfigFiles;
     this.checkLastRevState = checkLastRevState;
     this.customRevId = customRevId;
+    this.iterativeBaselineFromOrigin = iterativeBaselineFromOrigin;
     this.checkout = checkout;
     this.effectiveDryRunMode = dryRunModeField || generalOptions.dryRunMode;
     this.dryRunModeField = dryRunModeField;
@@ -388,6 +391,9 @@ public class Workflow<O extends Revision, D extends Revision> implements Migrati
     checkCondition(
         !isSmartPrune() || mode == CHANGE_REQUEST,
         "'smart_prune = True' is only supported for CHANGE_REQUEST mode.");
+    checkCondition(
+        !isIterativeBaselineFromOrigin() || mode == WorkflowMode.ITERATIVE,
+        "'iterative_baseline_from_origin = True' is only supported for ITERATIVE mode.");
     if (isSetRevId()) {
       checkCondition(mode != CHANGE_REQUEST || customRevId == null,
           "custom_rev_id is not allowed to be used in CHANGE_REQUEST mode if"
@@ -610,6 +616,10 @@ public class Workflow<O extends Revision, D extends Revision> implements Migrati
 
   public WorkflowMode getMode() {
     return mode;
+  }
+
+  boolean isIterativeBaselineFromOrigin() {
+    return iterativeBaselineFromOrigin;
   }
 
   @Override
