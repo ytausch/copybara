@@ -37,6 +37,7 @@ import com.google.copybara.Destination.Writer;
 import com.google.copybara.Origin.Baseline;
 import com.google.copybara.Origin.Reader;
 import com.google.copybara.Origin.Reader.ChangesResponse;
+import com.google.copybara.Origin.Reader.ChangesResponse.EmptyReason;
 import com.google.copybara.TransformWork.ResourceSupplier;
 import com.google.copybara.authoring.Author;
 import com.google.copybara.authoring.Authoring;
@@ -303,6 +304,76 @@ public class WorkflowRunHelper<O extends Revision, D extends Revision> {
       return originReader.changes(from, to);
     }
   }
+
+  /**
+   * Returns the origin changes to replay for an ITERATIVE workflow.
+   *
+   * <p>The normal destination-derived last revision is preferred. If it is missing or unrelated,
+   * {@code --last-rev} is not set, and {@code iterative_baseline_from_origin} is enabled, the range
+   * is computed from the origin-side baseline label instead.
+   */
+  IterativeChanges<O> getIterativeChanges() throws RepoException, ValidationException {
+    O lastRev;
+    try {
+      lastRev = getLastRev();
+    } catch (CannotResolveRevisionException e) {
+      if (!canUseOriginBaselineForIterative()) {
+        throw e;
+      }
+      return getIterativeChangesFromOriginBaseline();
+    }
+    ChangesResponse<O> changesResponse = getChanges(lastRev, getResolvedRef());
+    if (changesResponse.isEmpty()
+        && canUseOriginBaselineForIterative()
+        && changesResponse.getEmptyReason().equals(EmptyReason.UNRELATED_REVISIONS)) {
+      return getIterativeChangesFromOriginBaseline();
+    }
+    return new IterativeChanges<>(lastRev, /* destinationBaseline= */ null, changesResponse);
+  }
+
+  private IterativeChanges<O> getIterativeChangesFromOriginBaseline()
+      throws RepoException, ValidationException {
+    Baseline<O> baseline = findOriginBaselineForIterative();
+    O lastRev = baseline.getOriginRevision();
+    return new IterativeChanges<>(
+        lastRev, baseline, getChanges(lastRev, getResolvedRef()));
+  }
+
+  private boolean canUseOriginBaselineForIterative() {
+    return workflow.getLastRevisionFlag() == null && workflow.isIterativeBaselineFromOrigin();
+  }
+
+  /**
+   * Finds the same origin-side baseline label used by CHANGE_REQUEST, requiring the origin revision
+   * where the label was found so ITERATIVE can use it as the replay range start.
+   */
+  private Baseline<O> findOriginBaselineForIterative()
+      throws RepoException, ValidationException {
+    String label = getLabelNameWhenOrigin();
+    Optional<Baseline<O>> baseline = getOriginReader().findBaseline(getResolvedRef(), label);
+    checkCondition(
+        baseline.isPresent(),
+        "Cannot find origin-side baseline label '%s' from requested revision %s",
+        label,
+        getResolvedRef().asString());
+    checkCondition(
+        baseline.get().getOriginRevision() != null,
+        "Origin-side baseline label '%s' did not provide an origin revision",
+        label);
+    getConsole()
+        .verboseFmt(
+            "Found origin-side ITERATIVE baseline %s at origin revision %s",
+            baseline.get().getBaseline(),
+            baseline.get().getOriginRevision().asString());
+    return baseline.get();
+  }
+
+  /**
+   * The source range for ITERATIVE replay, plus an optional destination baseline for the first
+   * replayed change.
+   */
+  record IterativeChanges<O extends Revision>(
+      O lastRev, @Nullable Baseline<O> destinationBaseline, ChangesResponse<O> changesResponse) {}
 
   /**
    * Migrate a change for a workflow. Can overwrite the reader, writer, transformations, etc.

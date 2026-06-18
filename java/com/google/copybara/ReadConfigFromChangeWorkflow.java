@@ -96,6 +96,7 @@ public class ReadConfigFromChangeWorkflow<O extends Revision, D extends Revision
         workflow.afterMergeTransformations,
         workflow.isMigrateNoopChanges(),
         workflow.customRevId(),
+        workflow.isIterativeBaselineFromOrigin(),
         workflow.isCheckout(),
         workflow.getConsistencyFileConfig(),
         workflow.getExpectedFixedRef(),
